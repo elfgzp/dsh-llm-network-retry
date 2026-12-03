@@ -24,7 +24,9 @@ describe('resolveConfig', () => {
     assert.equal(resolved.maxRetries, 5);
     assert.equal(resolved.honorRetryAfter, true);
     assert.equal(resolved.respectProviderPolicy, true);
-    assert.deepEqual(resolved.connectionCodes, ['TRANSPORT', 'TIMEOUT', 'NETWORK']);
+    // PI_AI_ERROR 是 dsh-llm-pi-ai 的兜底码（认不出的传输/流中断），
+    // 必须算连接类，否则它会被归成 unknown 而只做有界重试。
+    assert.deepEqual(resolved.connectionCodes, ['TRANSPORT', 'TIMEOUT', 'NETWORK', 'PI_AI_ERROR']);
   });
 
   it('rejects an unknown option rather than silently ignoring a typo', () => {
@@ -64,6 +66,13 @@ describe('resolveConfig', () => {
 
 describe('classify', () => {
   const resolved = resolveConfig();
+
+  it('treats the pi-ai fallback code as a connection failure', () => {
+    // dsh-llm-pi-ai 把认不出的传输错误统一成 PI_AI_ERROR。旧清单不认识它，
+    // 于是用户看到「重试 5 次就结束了」——本该无限重试的连接中断被当成有界重试。
+    const resolved = resolveConfig();
+    assert.equal(classify(resolved, { code: 'PI_AI_ERROR' }), 'connection');
+  });
 
   it('treats connection failures as connection problems', () => {
     assert.equal(classify(resolved, { code: 'TRANSPORT' }), 'connection');
